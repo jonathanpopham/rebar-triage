@@ -13,6 +13,12 @@ from tests.test_assess import AssessmentTests, ROOT
 
 class BoundaryTests(AssessmentTests):
     # Inherit setup/helpers, without running the parent suite a second time.
+    def test_remote_opt_in_required_even_with_prices(self):
+        self.use_provider("https://example.com/v1")
+        self.settings["provider"].update(input_usd_per_million=1, output_usd_per_million=1)
+        self.run_cli(expected=3)
+        self.assertFalse(self.out.exists())
+
     def test_failed_requests_consume_budget_across_resume(self):
         self.settings["budgets"] = {"output_tokens": 1000, "cost_usd": 0.001}
         with provider(fail=True) as (url, requests):
@@ -83,6 +89,18 @@ class BoundaryTests(AssessmentTests):
         hook.write_text(f"#!/bin/sh\ntouch '{self.root / 'EXECUTED'}'\n")
         hook.chmod(0o755)
         subprocess.run(["git", "-C", str(self.repo), "config", "core.fsmonitor", str(hook)], check=True)
+        self.run_cli()
+        self.assertFalse((self.root / "EXECUTED").exists())
+
+    def test_git_clean_filter_is_not_executed(self):
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        (self.repo / ".gitattributes").write_text("api.py filter=tripwire\n")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        hook = self.repo / "clean-filter.sh"
+        hook.write_text(f"#!/bin/sh\ntouch '{self.root / 'EXECUTED'}'\ncat\n")
+        hook.chmod(0o755)
+        subprocess.run(["git", "-C", str(self.repo), "config", "filter.tripwire.clean", str(hook)], check=True)
+        (self.repo / "api.py").write_text((self.repo / "api.py").read_text().replace("stock - quantity", "stock + quantity"))
         self.run_cli()
         self.assertFalse((self.root / "EXECUTED").exists())
 
