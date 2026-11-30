@@ -45,6 +45,24 @@ class BoundaryTests(AssessmentTests):
             self.run_cli("--resume")
             self.assertEqual(len(requests), 1)
 
+    def test_failed_refresh_does_not_leave_stale_stage_output(self):
+        with provider() as (url, _):
+            self.use_provider(url)
+            self.run_cli()
+        self.assertTrue((self.out / "stages/databases.json").exists())
+        with provider(fail=True) as (url, _):
+            self.use_provider(url)
+            self.run_cli("--resume")
+        self.assertFalse((self.out / "stages/databases.json").exists())
+
+    def test_graph_hotspots_guide_context_selection(self):
+        from rebar.adapters import context_for
+        from rebar.config import DEFAULTS
+        files = [{"kind": "source", "path": name, "text": "example", "lines": 1} for name in ("a.py", "z-critical.py")]
+        graph = {"brief": json.dumps({"hotspots": {"fan_in": [{"file": "z-critical.py"}]}})}
+        payload, _ = context_for("databases", {"files": files}, graph, {}, DEFAULTS)
+        self.assertEqual(payload["files"][0]["path"], "z-critical.py")
+
     def test_cycle_and_missing_dependency_do_not_become_first_actions(self):
         def cycle(result, request):
             if request["stage"] == "databases":
