@@ -1,0 +1,1 @@
+CREATE TABLE inventory (id TEXT PRIMARY KEY, stock INTEGER NOT NULL CHECK (stock >= 0));

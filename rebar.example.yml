@@ -1,0 +1,31 @@
+# This file is operator configuration. Paths are relative to the caller's cwd.
+repositories: [] # Or supply one path as the assess positional argument.
+exclude: ["vendor/**", "generated/**", "private-data/**"]
+requirements:
+  journeys: [] # Up to three confirmed critical user journeys and success promises.
+  workload: null # Peak/concurrency, sizes, skew, freshness, latency, availability, RPO/RTO.
+  deployment: null # Deployed revision/configuration and supporting evidence, if known.
+provider:
+  adapter: openai-compatible
+  endpoint: http://127.0.0.1:11434/v1
+  model: REPLACE_WITH_YOUR_LOCAL_MODEL
+  external: false
+  temperature: 0
+  # api_key_env: REBAR_API_KEY
+  input_usd_per_million: 0
+  output_usd_per_million: 0
+budgets:
+  context_chars: 60000
+  output_tokens: 6000
+  seconds: 600
+  cost_usd: 0
+  max_files: 2000
+  max_file_bytes: 250000
+  max_total_bytes: 10000000
+stages: [purpose, architecture, databases, failures, security, adrs, capacity, consolidation]
+trailtracker:
+  command: trailtracker
+render:
+  enabled: true
+  command: mmdc
+  puppeteer_config: null
