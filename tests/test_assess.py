@@ -55,6 +55,7 @@ class AssessmentTests(unittest.TestCase):
         diagram = (self.out / "diagrams/overview.mmd").read_text()
         self.assertIn("Inventory API", diagram)
         self.assertIn("SQLite inventory", diagram)
+        self.assertIn("Boundary: Application host", diagram)
         self.assertIn("unverified", (self.out / "diagrams/retry.mmd").read_text())
         report = (self.out / "report.md").read_text()
         self.assertIn("First three actions", report)
