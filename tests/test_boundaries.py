@@ -19,6 +19,21 @@ class BoundaryTests(AssessmentTests):
         self.run_cli(expected=3)
         self.assertFalse(self.out.exists())
 
+    def test_tool_version_change_invalidates_cached_reviews(self):
+        tool = self.root / "tool.py"
+        tool_version = self.root / "tool-version.txt"
+        tool_version.write_text("version-one")
+        tool.write_text(f"#!{sys.executable}\nfrom pathlib import Path\nprint(Path({str(tool_version)!r}).read_text())\n")
+        tool.chmod(0o755)
+        self.settings["trailtracker"]["command"] = str(tool)
+        with provider() as (url, requests):
+            self.use_provider(url)
+            self.run_cli()
+            count = len(requests)
+            tool_version.write_text("version-two")
+            self.run_cli("--resume")
+            self.assertGreater(len(requests), count)
+
     def test_failed_requests_consume_budget_across_resume(self):
         self.settings["budgets"] = {"output_tokens": 1000, "cost_usd": 0.001}
         with provider(fail=True) as (url, requests):

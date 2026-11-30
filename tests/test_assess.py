@@ -46,6 +46,7 @@ class AssessmentTests(unittest.TestCase):
         findings = self.read("findings.json")["findings"]
         self.assertTrue(any(f["triage"] == "Fix now" and f["evidence"][0]["path"] == "api.py" for f in findings))
         self.assertTrue(any(f["triage"] == "Investigate next" and f["evidence_class"] == "Unknown" for f in findings))
+        self.assertEqual({f["triage"] for f in findings}, {"Fix now", "Investigate next", "Defer with a trigger", "Keep"})
         self.assertTrue(all(f["acceptance_criteria"] and f["id"].startswith("RB-") for f in findings))
         index = (self.out / "adrs/index.md").read_text()
         self.assertIn("0001-sqlite.md", index)
