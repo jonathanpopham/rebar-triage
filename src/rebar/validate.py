@@ -35,7 +35,7 @@ def unknown(key, title, action, acceptance):
             "effort": {"estimate": "Owner discussion", "uncertainty": "Evidence availability unknown"}, "dependencies": [], "owner": "unassigned", "trigger": ""}
 
 
-def consolidate(reviews, snapshot, config):
+def consolidate(reviews, snapshot, config, transmitted=None):
     files = {(f["kind"], f["path"]): f for f in snapshot["files"]}
     issues, findings, components, relationships, retries, adrs, workflows, questions = [], {}, {}, [], [], [], [], []
 
@@ -59,6 +59,15 @@ def consolidate(reviews, snapshot, config):
             "Record the deployed revision and material configuration differences, or retain the mismatch as unknown."))
     combined["scope"] = scope
     for stage, review in combined.items():
+        visible = None if transmitted is None or stage == "scope" else {(f["kind"], f["path"]) for f in transmitted.get(stage, [])}
+        # A syntactically valid citation is unsupported if the stage never saw that file.
+        if visible is not None:
+            for category in ("findings", "components", "relationships", "retries", "adrs", "workflows"):
+                for item in review[category]:
+                    unseen = [r for r in item["evidence"] if (r["kind"], r["path"]) not in visible]
+                    if unseen:
+                        issues.append({"item": item.get("key", item.get("id", category)), "problem": "Cited evidence was not transmitted to this stage", "references": unseen})
+                        item["evidence"] = [r for r in item["evidence"] if (r["kind"], r["path"]) in visible]
         for original in review["findings"]:
             item = copy.deepcopy(original)
             supported = check_refs(item, item["key"], item["evidence_class"] in ("Confirmed from code/configuration", "Observed at runtime"))

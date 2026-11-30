@@ -1,0 +1,9 @@
+{
+  "name": "rebar-triage-diagram-tools",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Development and demo renderer; not a target application dependency",
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0"
+  }
+}

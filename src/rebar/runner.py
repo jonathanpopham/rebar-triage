@@ -72,7 +72,7 @@ def _assess(repo, out, evidence, config, config_hash, resume):
     base = digest(inputs)
     manifest = {"schema": "rebar.manifest/v1", "version": __version__, "status": "running", "inputs": inputs,
                 "repository": source["git"], "configuration": sanitize_data(config), "stages": {},
-                "omissions": list(source["omissions"]), "reserved_cost_usd": 0, "artifacts": [],
+                "omissions": list(source["omissions"]), "reserved_cost_usd": old.get("reserved_cost_usd", 0), "artifacts": [],
                 "data_boundary": "Only bounded sanitized source/runtime snapshot and graph/review context sent to the explicitly configured provider. No target execution, remediation or publication."}
     write(out, "manifest.json", manifest)
 
@@ -113,6 +113,7 @@ def _assess(repo, out, evidence, config, config_hash, resume):
             write(out, "manifest.json", manifest)
 
     reviews = {}
+    transmitted = {}
     interrupted = False
     try:
         source_path = out / source["directory"] / "source"
@@ -128,25 +129,28 @@ def _assess(repo, out, evidence, config, config_hash, resume):
 
             def perform(stage=stage, prior=prior):
                 payload, omitted = context_for(stage, source, graph, prior, config)
-                result, usage = review(config, payload, deadline, manifest["reserved_cost_usd"])
-                manifest["reserved_cost_usd"] += usage["reserved_cost_usd"]
+                def reserve(amount):
+                    manifest["reserved_cost_usd"] += amount
+                    write(out, "manifest.json", manifest)
+                result, usage = review(config, payload, deadline, manifest["reserved_cost_usd"], reserve)
                 validate_review(result)
                 return {"review": result, "request": usage, "omissions": omitted}
 
             result = checkpoint(stage, key, perform)
             if result:
                 reviews[stage] = result["review"]
+                transmitted[stage] = result["request"]["transmitted_files"]
                 manifest["omissions"].extend(result["omissions"])
             else:
                 manifest["omissions"].append(f"Review unavailable: {stage}")
     except KeyboardInterrupt:
         interrupted = True
     # Consolidation and source-only output remain useful after provider/tool interruption.
-    data = consolidate(reviews, source, config)
+    data = consolidate(reviews, source, config, transmitted)
     # Remove stale managed presentation artifacts; retain checkpoints and snapshots for resume.
     for entry in old.get("artifacts", []):
         name = entry.get("path", "")
-        if name.endswith((".svg", ".png")) or name.startswith("adrs/"):
+        if name.startswith("adrs/"):
             path = safe_path(out, name)
             if path.is_file():
                 path.unlink()

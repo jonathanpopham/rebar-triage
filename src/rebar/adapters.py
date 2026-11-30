@@ -97,7 +97,7 @@ def context_for(stage, snapshot, graph, previous, config):
     return payload, omitted
 
 
-def review(config, payload, deadline, spent):
+def review(config, payload, deadline, spent, reserve):
     provider = config["provider"]
     if provider is None:
         raise RebarError("No provider configured; manual source inventory only")
@@ -121,6 +121,8 @@ def review(config, payload, deadline, spent):
             raise RebarError("Configured provider credential environment variable is missing")
         headers["Authorization"] = "Bearer " + token
     request = Request(provider["endpoint"].rstrip("/") + "/chat/completions", raw, headers)
+    # Persist before dispatch: a failed or interrupted response may still be billed.
+    reserve(reservation)
     try:
         with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=timeout) as response:
             data = response.read(2_000_001)
