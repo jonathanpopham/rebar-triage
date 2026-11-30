@@ -47,4 +47,5 @@ python -m compileall -q src tests scripts
 git diff --check
 ```
 
-The issue and Beads task stay open pending manual review and merge.
+The Beads task records completed implementation and verification. GitHub issue #1
+closes when PR #2 merges; the owner has authorized that merge.

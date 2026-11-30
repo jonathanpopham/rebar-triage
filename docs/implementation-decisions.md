@@ -23,5 +23,5 @@ Implementation and evidence: [PR #2](https://github.com/jonathanpopham/rebar-tri
   output. Explicitly disabled stages narrow the scope and stay visible.
 
 The README records remaining limits and unverified model quality. No prerequisite
-GitHub issues exist. The single Beads task mirrors issue #1 and remains in progress
-pending review/merge; its dependency graph has no edges.
+GitHub issues exist. The single Beads task mirrors issue #1 and records completed
+implementation and acceptance verification; its dependency graph has no edges.
