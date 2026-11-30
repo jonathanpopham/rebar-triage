@@ -68,7 +68,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def context_for(stage, snapshot, graph, previous, config):
-    payload = {"stage": stage, "task": PROMPTS[stage], "requirements": config["requirements"],
+    payload = {"stage": stage, "task": PROMPTS[stage], "requirements": sanitize_data(config["requirements"]),
                "files": [], "graph": {}, "prior_reviews": {}, "response_schema": REVIEW}
     maximum = config["budgets"]["context_chars"]
     omitted = []

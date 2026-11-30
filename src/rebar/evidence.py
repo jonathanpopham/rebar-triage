@@ -1,8 +1,10 @@
 """Capture bounded regular files without importing or executing target code."""
 
 import fnmatch
+import hashlib
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 
@@ -13,13 +15,33 @@ SENSITIVE = (".env*", "*.pem", "*.key", "*credentials*", "*secret*", "*.p12", "*
 
 
 def git_info(root):
+    executable = shutil.which("git")
+    if executable and Path(executable).resolve().is_relative_to(root):
+        raise RebarError("Git executable resolves to target code")
     def run(*args):
+        if not executable:
+            return None
         try:
-            result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", str(root), *args], capture_output=True, text=True, timeout=10, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
-            return sanitize(result.stdout.strip()) if result.returncode == 0 else None
+            result = subprocess.run([executable, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", str(root), *args], capture_output=True, text=True, timeout=10, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
+            return result.stdout.rstrip("\n") if result.returncode == 0 else None
         except (OSError, subprocess.TimeoutExpired):
             return None
-    return {"revision": run("rev-parse", "HEAD"), "working_tree": run("status", "--porcelain=v1", "--untracked-files=all"), "deployment_match": "unknown; requires deployment/version evidence"}
+    # `git status` can execute target-defined clean filters when hashing dirty files.
+    # Read index/tree metadata only; compare raw bytes ourselves, without any filters.
+    index = []
+    for entry in (run("ls-files", "--stage", "-z") or "").split("\0"):
+        if entry:
+            metadata, path = entry.split("\t", 1)
+            mode, object_id, stage = metadata.split()
+            index.append({"path": path, "mode": mode, "object": object_id, "stage": stage})
+    tree = {}
+    for entry in (run("ls-tree", "-r", "-z", "HEAD") or "").split("\0"):
+        if entry:
+            metadata, path = entry.split("\t", 1)
+            tree[path] = metadata.split()[-1]
+    return {"revision": run("rev-parse", "--verify", "HEAD"), "index": index, "head_tree": tree,
+            "object_format": run("rev-parse", "--show-object-format") or "sha1",
+            "deployment_match": "unknown; requires deployment/version evidence"}
 
 
 def collect(root, kind, config):
@@ -59,7 +81,8 @@ def collect(root, kind, config):
                 if "\x00" in original:
                     raise UnicodeError()
                 text = sanitize(original)
-                files.append({"kind": kind, "path": relative, "sha256": digest(raw), "text": text, "lines": len(text.splitlines()), "redacted": original != text})
+                blob = f"blob {len(raw)}\0".encode() + raw
+                files.append({"kind": kind, "path": relative, "sha256": digest(raw), "git_sha1": hashlib.sha1(blob).hexdigest(), "git_sha256": hashlib.sha256(blob).hexdigest(), "text": text, "lines": len(text.splitlines()), "redacted": original != text})
                 total += len(raw)
             except (OSError, UnicodeError):
                 omissions.append(f"{kind}:{relative}: unreadable, binary, or unsafe")
@@ -73,9 +96,27 @@ def snapshot(repo, evidence, config, out):
         runtime, skipped = collect(Path(evidence).resolve(), "runtime", config)
         files.extend(runtime)
         omissions.extend(skipped)
+    # Re-read included files to reject observed mutations across the collection pass.
+    verified, verified_omissions = collect(repo, "source", config)
+    if evidence:
+        runtime, skipped = collect(Path(evidence).resolve(), "runtime", config)
+        verified.extend(runtime)
+        verified_omissions.extend(skipped)
+    if [(f["kind"], f["path"], f["sha256"]) for f in files] != [(f["kind"], f["path"], f["sha256"]) for f in verified] or omissions != verified_omissions:
+        raise RebarError("Source/evidence changed during collection; retry with stable inputs")
     after = git_info(repo)
     if before != after:
         raise RebarError("Working tree changed during collection; retry with a stable checkout")
+    by_path = {f["path"]: f for f in files if f["kind"] == "source"}
+    indexed = {entry["path"]: entry for entry in after["index"]}
+    after["working_tree"] = {
+        "staged": sorted(p for p in set(indexed) | set(after["head_tree"]) if indexed.get(p, {}).get("object") != after["head_tree"].get(p)),
+        "modified_reviewed": sorted(p for p in set(indexed) & set(by_path) if by_path[p]["git_" + after["object_format"]] != indexed[p]["object"]),
+        "untracked_reviewed": sorted(set(by_path) - set(indexed)),
+        "deleted": sorted(p for p in indexed if not (repo / p).exists()),
+        "not_reviewed": sorted(p for p in indexed if p not in by_path and (repo / p).exists()),
+        "comparison": "Raw content against Git index; no clean filters, text conversion or target hooks. Excluded file content is not assessed.",
+    }
     identity = digest({"git": after, "files": [{k: f[k] for k in ("kind", "path", "sha256")} for f in files], "omissions": omissions})
     # Each content identity gets a distinct immutable tree. No stale removed files.
     base = f"_snapshots/{identity}"

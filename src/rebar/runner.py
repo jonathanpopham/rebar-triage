@@ -158,10 +158,19 @@ def _assess(repo, out, evidence, config, config_hash, resume):
     manifest["stages"]["validate"] = {"status": "complete" if not data["validation_issues"] else "partial", "issues": len(data["validation_issues"])}
     if config["render"]["enabled"] and not interrupted:
         try:
-            checkpoint("render", digest([base, paths, [safe_path(out, p).read_text() for p in paths]]), lambda: render(out, paths, config, tools["render"], deadline))
+            def render_current():
+                # Only a cache miss removes old images; failed rerenders cannot advertise stale diagrams.
+                for entry in old.get("artifacts", []):
+                    if entry["path"].endswith((".svg", ".png")):
+                        safe_path(out, entry["path"]).unlink(missing_ok=True)
+                return render(out, paths, config, tools["render"], deadline)
+            checkpoint("render", digest([base, paths, [safe_path(out, p).read_text() for p in paths]]), render_current)
         except KeyboardInterrupt:
             interrupted = True
     else:
+        for entry in old.get("artifacts", []):
+            if entry["path"].endswith((".svg", ".png")):
+                safe_path(out, entry["path"]).unlink(missing_ok=True)
         manifest["stages"]["render"] = {"status": "disabled" if not config["render"]["enabled"] else "interrupted", "reused": False}
     statuses = [s["status"] for s in manifest["stages"].values()]
     incomplete = any(s not in ("complete", "disabled") for s in statuses)

@@ -1,0 +1,59 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  behavior:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e .
+      - run: python -m unittest discover -v
+      - run: python scripts/mutations.py
+      - run: python -m compileall -q src tests scripts
+  real-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: python -m pip install -e .
+      - run: npm ci
+      - name: Build pinned TrailTracker
+        run: |
+          git clone https://github.com/jonathanpopham/trailtracker.git "$RUNNER_TEMP/trailtracker"
+          git -C "$RUNNER_TEMP/trailtracker" checkout 07a63af4565ee3be443cdfe6731852fa21c266e7
+          rustup toolchain install 1.90.0 --profile minimal
+          cargo +1.90.0 build --release --locked --manifest-path "$RUNNER_TEMP/trailtracker/Cargo.toml"
+          echo "REBAR_TRAILTRACKER=$RUNNER_TEMP/trailtracker/target/release/trailtracker" >> "$GITHUB_ENV"
+      - name: Configure Chromium for the disposable CI runner
+        run: |
+          printf '%s\n' '{"args":["--no-sandbox"]}' > "$RUNNER_TEMP/puppeteer.json"
+          echo "REBAR_PUPPETEER_CONFIG=$RUNNER_TEMP/puppeteer.json" >> "$GITHUB_ENV"
+      - run: REBAR_INTEGRATION=1 python -m unittest discover -v
+      - run: python scripts/demo.py --out "$RUNNER_TEMP/demo-report" --trailtracker "$REBAR_TRAILTRACKER" --puppeteer-config "$REBAR_PUPPETEER_CONFIG" | tee demo-transcript.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fixture-demo
+          path: |
+            demo-transcript.txt
+            ${{ runner.temp }}/demo-report/
+          retention-days: 7

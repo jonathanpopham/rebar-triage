@@ -54,6 +54,9 @@ def load_config(filename):
             raise RebarError(f"{key} must be a positive integer")
     if not isinstance(config["render"]["enabled"], bool):
         raise RebarError("render.enabled must be boolean")
+    for value in (config["output"], config["render"]["puppeteer_config"]):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise RebarError("output and puppeteer_config must be nonempty paths or null")
     for section in ("trailtracker", "render"):
         if not isinstance(config[section]["command"], str) or not config[section]["command"]:
             raise RebarError(f"{section}.command must be an executable name/path, not a shell command")
@@ -64,6 +67,10 @@ def load_config(filename):
             raise RebarError("provider.adapter must be openai-compatible with documented options")
         if not isinstance(p.get("model"), str) or not p["model"].strip():
             raise RebarError("An explicit model is required")
+        if "external" in p and not isinstance(p["external"], bool):
+            raise RebarError("provider.external must be boolean")
+        if not isinstance(p.get("endpoint"), str):
+            raise RebarError("An explicit provider endpoint is required")
         try:
             url = urlsplit(p["endpoint"])
             local = url.hostname == "localhost" or ipaddress.ip_address(url.hostname).is_loopback
@@ -84,7 +91,11 @@ def load_config(filename):
         if p.get("api_key_env") is not None and not isinstance(p["api_key_env"], str):
             raise RebarError("api_key_env must name an environment variable")
     # Hash actual configuration; expose only sanitized values in artifacts.
-    return config, digest(config)
+    try:
+        identity = digest(config)
+    except (TypeError, ValueError) as exc:
+        raise RebarError("Configuration must contain finite JSON-compatible values") from exc
+    return config, identity
 
 
 def validate_paths(repository, output, evidence, config_file, config):

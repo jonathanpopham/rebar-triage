@@ -10,8 +10,14 @@ from .core import RebarError
 from .runner import assess as run_assessment
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(3, f"rebar: {message}\n")
+
+
 def main():
-    parser = argparse.ArgumentParser(prog="rebar")
+    parser = Parser(prog="rebar")
     parser.add_argument("--version", action="version", version="rebar " + __version__)
     commands = parser.add_subparsers(dest="command", required=True)
     assess = commands.add_parser("assess")
