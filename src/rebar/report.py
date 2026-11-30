@@ -34,12 +34,17 @@ def flowchart(components, relationships, flow=None):
     for index, domain in enumerate(domains):
         lines.append(f'  subgraph d{index}["Domain: {label(domain)}"]')
         lines.append("    direction TB")
-        for c in components:
-            if c["domain"] != domain:
-                continue
-            text = label(c["label"])
-            shape = f'[("{text}")]' if c["kind"] == "store" else f'["{text} ({label(c["kind"])})"]'
-            lines.append(f"    {ids[c['id']]}{shape}")
+        boundaries = list(dict.fromkeys(c["boundary"] for c in components if c["domain"] == domain))
+        for boundary_index, boundary in enumerate(boundaries):
+            lines.append(f'    subgraph b{index}_{boundary_index}["Boundary: {label(boundary)}"]')
+            lines.append("      direction TB")
+            for c in components:
+                if c["domain"] != domain or c["boundary"] != boundary:
+                    continue
+                text = label(c["label"])
+                shape = f'[("{text}")]' if c["kind"] == "store" else f'["{text} ({label(c["kind"])})"]'
+                lines.append(f"      {ids[c['id']]}{shape}")
+            lines.append("    end")
         lines.append("  end")
     number = 0
     for edge in relationships:
@@ -90,7 +95,7 @@ def diagram_sources(out, data):
 
 def render(out, paths, config, tool, deadline):
     version = run_tool([tool["command"], "--version"], out, min(15, deadline - time.monotonic())).strip()
-    write(out, "diagrams/mermaid-config.json", {"theme": "default", "securityLevel": "strict", "themeVariables": {"background": "#ffffff", "primaryColor": "#eff6ff", "primaryTextColor": "#0f172a", "lineColor": "#475569"}, "flowchart": {"htmlLabels": False, "nodeSpacing": 60, "rankSpacing": 70}})
+    write(out, "diagrams/mermaid-config.json", {"theme": "base", "securityLevel": "strict", "themeVariables": {"background": "#ffffff", "primaryColor": "#eff6ff", "primaryTextColor": "#0f172a", "lineColor": "#475569", "clusterBkg": "#f8fafc", "clusterBorder": "#94a3b8"}, "flowchart": {"htmlLabels": False, "nodeSpacing": 60, "rankSpacing": 70}})
     rendered = []
     for path in paths:
         for extension in ("svg", "png"):

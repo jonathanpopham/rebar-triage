@@ -82,7 +82,25 @@ def context_for(stage, snapshot, graph, previous, config):
                 payload["graph"] = candidate
             else:
                 omitted.append(f"context:{stage}:graph:{key}")
-    for file in snapshot["files"]:
+    graph_paths = set()
+    try:
+        brief = json.loads(graph.get("brief", "{}"))
+        for section in ("hotspots", "entry_points"):
+            for entries in brief.get(section, {}).values():
+                graph_paths.update(entry["file"] for entry in entries if isinstance(entry, dict) and "file" in entry)
+    except (ValueError, TypeError, AttributeError):
+        omitted.append(f"context:{stage}:unreadable brief; using source inventory")
+    hints = {
+        "purpose": ("readme", "docs/", "routes", "adr"),
+        "architecture": ("routes", "api", "docker", "terraform", "schema"),
+        "databases": ("schema", "migration", "query", "model", "db"),
+        "failures": ("retry", "queue", "worker", "client", "timeout"),
+        "security": ("auth", "permission", "policy", ".github/", "agent"),
+        "adrs": ("adr", "decisions", "design", "docs/"),
+        "capacity": ("worker", "pool", "limit", "deploy", "config"),
+    }.get(stage, ())
+    selected = sorted(snapshot["files"], key=lambda f: (f["path"] not in graph_paths, not any(h in f["path"].lower() for h in hints), f["kind"], f["path"]))
+    for file in selected:
         entry = {key: file[key] for key in ("kind", "path", "text", "lines")}
         payload["files"].append(entry)
         if len(SYSTEM) + len(encoded(payload)) > maximum:

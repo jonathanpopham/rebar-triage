@@ -10,7 +10,7 @@ import platform
 import time
 
 from . import __version__
-from .adapters import context_for, review, tool_identity, trailtracker
+from .adapters import context_for, review, run_tool, tool_identity, trailtracker
 from .config import STAGES
 from .core import RebarError, digest, read_json, safe_path, sanitize, sanitize_data, write
 from .evidence import snapshot
@@ -58,6 +58,17 @@ def _assess(repo, out, evidence, config, config_hash, resume):
     deadline = started + config["budgets"]["seconds"]
     source = snapshot(repo, evidence, config, out)
     tools = {key: tool_identity(config[key]["command"], repo) for key in ("trailtracker", "render")}
+    for name, tool in tools.items():
+        if tool["available"] and (name != "render" or config["render"]["enabled"]):
+            try:
+                tool["version"] = run_tool([tool["command"], "version" if name == "trailtracker" else "--version"], out, min(10, deadline - time.monotonic())).strip()
+            except RebarError as exc:
+                tool["version_error"] = str(exc)
+            # npm's installed dependency lock captures transitive renderer changes.
+            for parent in Path(tool["command"]).parents:
+                if parent.name == "node_modules" and (parent / ".package-lock.json").is_file():
+                    tool["dependency_lock_sha256"] = digest((parent / ".package-lock.json").read_bytes())
+                    break
     renderer_config = config["render"].get("puppeteer_config")
     if renderer_config:
         path = Path(renderer_config).resolve()
@@ -74,6 +85,8 @@ def _assess(repo, out, evidence, config, config_hash, resume):
                 "repository": source["git"], "configuration": sanitize_data(config), "stages": {},
                 "omissions": list(source["omissions"]), "reserved_cost_usd": old.get("reserved_cost_usd", 0), "artifacts": [],
                 "data_boundary": "Only bounded sanitized source/runtime snapshot and graph/review context sent to the explicitly configured provider. No target execution, remediation or publication."}
+    if not any(f["kind"] == "runtime" for f in source["files"]):
+        manifest["omissions"].append("No sanitized runtime evidence supplied; deployed behavior is unverified.")
     write(out, "manifest.json", manifest)
 
     def checkpoint(name, key, operation):
@@ -96,6 +109,7 @@ def _assess(repo, out, evidence, config, config_hash, resume):
             except (OSError, ValueError, KeyError, TypeError, RebarError):
                 pass
         state = {"status": "running", "key": key, "output": relative, "reused": False}
+        safe_path(out, relative).unlink(missing_ok=True)
         manifest["stages"][name] = state
         write(out, "manifest.json", manifest)
         try:
@@ -119,6 +133,7 @@ def _assess(repo, out, evidence, config, config_hash, resume):
         source_path = out / source["directory"] / "source"
         source_path.mkdir(parents=True, exist_ok=True)
         graph = checkpoint("trailtracker", digest([base, "trailtracker"]), lambda: trailtracker(tools["trailtracker"], source_path, out, deadline))
+        manifest["tool_versions"] = {"rebar": __version__, "python": platform.python_version(), "trailtracker": graph.get("version", "unavailable"), "renderer": "not run"}
         for stage in STAGES:
             if stage not in config["stages"]:
                 manifest["stages"][stage] = {"status": "disabled", "reused": False}
@@ -164,7 +179,8 @@ def _assess(repo, out, evidence, config, config_hash, resume):
                     if entry["path"].endswith((".svg", ".png")):
                         safe_path(out, entry["path"]).unlink(missing_ok=True)
                 return render(out, paths, config, tools["render"], deadline)
-            checkpoint("render", digest([base, paths, [safe_path(out, p).read_text() for p in paths]]), render_current)
+            rendered = checkpoint("render", digest([base, paths, [safe_path(out, p).read_text() for p in paths]]), render_current)
+            manifest.setdefault("tool_versions", {})["renderer"] = rendered.get("version", "unavailable")
         except KeyboardInterrupt:
             interrupted = True
     else:

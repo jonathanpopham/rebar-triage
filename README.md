@@ -139,7 +139,7 @@ rebar assess ./application --config rebar.yml \
 Stages record `running` before work and write results atomically. Reuse requires
 completion, matching input keys and intact artifact hashes. Failed, interrupted,
 corrupt and changed stages rerun. Source/dirty content, evidence, configuration,
-prompts, implementation/dependencies or executable bytes conservatively invalidate
+prompts, implementation/dependencies, tool versions or executable bytes conservatively invalidate
 results; consolidation also depends on earlier reviews. Excluded content changes
 do not invalidate included evidence. Old sanitized snapshots are retained; protect
 the output directory and remove it yourself when no longer needed.
@@ -193,8 +193,8 @@ Limitations: one repository, one HTTP adapter, macOS/Linux locks, bounded whole-
 context, heuristic analysis, local ADR/design files rather than remote PR history,
 no deployment attestation/runtime testing, and no semantic truth guarantee. Python
 dependencies use compatible ranges; manifests record installed versions. Tool
-fingerprints cover executable bytes and renderer config, not all transitive browser
-or system libraries. Use a fresh output directory after changing unfingerprinted
+fingerprints cover executable bytes, reported versions, installed npm dependency
+lock and renderer config, not all browser/system libraries. Use a fresh output directory after changing unfingerprinted
 tool dependencies.
 
 ## Verify and demonstrate
